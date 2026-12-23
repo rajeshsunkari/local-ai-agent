@@ -182,20 +182,6 @@ Citation numbering is **per question**, not a stable global document ID. The mod
 - The app uses local filesystem persistence; it is not configured for multi-user or cloud deployment.
 - The current `vector.py` ingestion approach does not update an existing index when source data changes.
 - The Streamlit app displays exceptions for debugging; avoid exposing raw errors to untrusted users.
-- The ChromaDB directory name is `chrome_langchain_db` in the source code (not `chroma_langchain_db`).
-
-## Roadmap: PRISM, a Digital Product Knowledge Assistant
-
-The longer-term concept is to evolve this learning PoC into **PRISM (Product Repository for Intelligent Search & Memory)**, a knowledge assistant for digital product teams. The vision is to preserve business, functional, technical, and operational knowledge as team members change assignments.
-
-These are **proposed enhancements**, not implemented features:
-
-1. **Product knowledge ingestion:** Use synthetic product documentation initially, then evaluate authorized connectors for Confluence, Teams, GitHub, and other repositories.
-2. **Retrieval quality:** Add document chunking, metadata filters, hybrid search, reranking, evaluation datasets, and citation verification.
-3. **Agentic workflows:** Explore LangGraph state management, controlled tool calling, MCP, and human approval for consequential actions.
-4. **Engineering foundation:** Introduce FastAPI, Pydantic, pytest, Docker, CI/CD, and OpenTelemetry.
-5. **Enterprise readiness:** Assess identity, source-level authorization, data freshness, retention, auditability, cost, and scalable cloud infrastructure before considering wider deployment.
-6. **Incremental scope:** Validate one digital product first, then evaluate expansion to multiple products based on measured quality and operational requirements.
 
 ## Suggested evaluation approach
 
