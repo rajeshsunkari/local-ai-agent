@@ -1,0 +1,8 @@
+langchain
+langchain-ollama
+langchain-chroma
+pandas
+streamlit
+langchain-core
+chromadb
+pandas
