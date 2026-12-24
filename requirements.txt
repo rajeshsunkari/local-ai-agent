@@ -6,3 +6,4 @@ streamlit
 langchain-core
 chromadb
 pandas
+mcp[cli]>=1.0,<2.0
