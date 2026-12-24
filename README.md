@@ -234,3 +234,98 @@ capabilities, including:
 The project continues to evolve through independent experimentation, with a long-term vision of exploring Agentic AI capabilities.
 
 **Reference:** [Tech With Tim](https://www.youtube.com/@TechWithTim)
+
+---
+
+## Development Update: MCP Server and Client (24 December 2026)
+
+> **Status update:** The standalone MCP server and Python MCP client are now **implemented and locally tested**.  
+
+### Implemented components
+
+The existing `local-ai-agent` project now includes:
+
+```text
+local-ai-agent/
+├── main.py
+├── streamlit_app.py
+├── vector.py
+├── view_chroma.py
+├── mcp/
+│   ├── mcp_server.py
+│   └── mcp_client.py
+├── requirements.txt
+└── README.md
+```
+
+- **`mcp/mcp_server.py`** exposes the existing `restaurant_reviews` ChromaDB collection through MCP tools.
+- **`mcp/mcp_client.py`** starts the server as a subprocess, initializes an MCP session, discovers tools, invokes a selected tool, and prints the returned data.
+- **`requirements.txt`** includes the MCP Python SDK. The implementation uses the **v1 `FastMCP` API** (`from mcp.server.fastmcp import FastMCP`), so the dependency should be pinned to a tested v1 version or constrained to `<2`.
+
+### MCP tools
+
+| Tool | Input | Result |
+| --- | --- | --- |
+| `search_restaurant_reviews` | `query` (text), `limit` (1–10) | Semantically similar review passages with available rating and date metadata. |
+| `get_review_statistics` | None | Total indexed reviews, number with ratings, average rating, and rating distribution. |
+
+The search tool uses the existing ChromaDB index and Ollama `nomic-embed-text` embeddings. The statistics tool calculates results deterministically in Python, without using an LLM.
+
+### MCP execution flow
+
+1. The MCP client launches the Python server using **stdio**.
+2. The client initializes a session and discovers the available tools.
+3. The client explicitly invokes a selected tool.
+4. The server queries ChromaDB or calculates statistics from its metadata.
+5. The server returns structured results to the client.
+
+**This is tool invocation through MCP, not autonomous agent behavior.** The local LLM does not yet decide which MCP tool to call.
+
+### How to test
+
+Run these commands from the project root, using the project's virtual environment:
+
+```cmd
+.venv\Scripts\activate
+python -m pip install -r requirements.txt
+```
+
+**Option A: MCP Inspector** (requires Node.js/npm, `npx`, and `uv` in the development environment):
+
+```cmd
+mcp dev mcp/mcp_server.py
+```
+
+**Option B: Standalone Python MCP client** (does not require MCP Inspector or Claude Desktop):
+
+```cmd
+python mcp\mcp_client.py --query "Do they sell biryani?" --limit 5
+python mcp\mcp_client.py --statistics
+```
+
+The Python client starts the server automatically. Do not start a separate interactive `stdio` server for these commands.
+
+### Verified local results
+
+Both MCP tools were successfully discovered and invoked through MCP Inspector and the standalone Python client. The statistics test returned:
+
+| Metric | Observed result |
+| --- | ---: |
+| Indexed reviews | 123 |
+| Reviews with ratings | 123 |
+| Average rating | 3.59 / 5 |
+| 5-star reviews | 56 |
+| 4-star reviews | 7 |
+| 3-star reviews | 20 |
+| 2-star reviews | 34 |
+| 1-star reviews | 6 |
+
+These values describe the **local test dataset**, not production performance. The test query about biryani retrieved related reviews but did not confirm whether biryani is sold. Semantic similarity alone does not establish that a question is answerable.
+
+### Next milestone
+
+Integrate an Ollama model capable of tool calling with the MCP client, allowing natural-language requests to select tools and generate evidence-grounded responses. LangGraph orchestration, automated evaluations, access controls, and human approval are later enhancements.
+
+### Development acknowledgement
+
+The MCP server and client were developed with assistance from **Microsoft Copilot**. The implementation uses standard patterns from the [official MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk).  
