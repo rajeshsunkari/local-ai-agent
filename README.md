@@ -328,4 +328,302 @@ Integrate an Ollama model capable of tool calling with the MCP client, allowing 
 
 ### Development acknowledgement
 
-The MCP server and client were developed with assistance from **Microsoft Copilot**. The implementation uses standard patterns from the [official MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk).  
+The MCP server and client were developed with some assistance from **Microsoft Copilot**. The implementation uses standard patterns from the [official MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk).  
+
+---
+
+## Development Update: Ollama-Powered MCP Agent
+
+### Overview
+
+The project has been extended with an Ollama-powered AI agent that integrates
+a local Large Language Model (LLM) with the existing Model Context Protocol
+(MCP) server and client.
+
+This enhancement enables natural-language questions to be interpreted by
+the LLM, translated into MCP tool calls, executed against the restaurant
+review knowledge base, and converted into natural-language responses.
+
+The implementation also introduces deterministic fallback tool selection
+and basic evidence validation to improve reliability and reduce unsupported
+responses.
+
+### Implementation
+
+A new Python module has been introduced:
+
+`mcp/mcp_agent.py`
+
+The existing MCP server and client remain unchanged.
+
+The agent uses:
+
+- **Ollama:** Local LLM inference.
+- **Qwen 2.5 (1.5B):** Primary language model for tool selection and response generation.
+- **MCP Python SDK:** Tool discovery and execution.
+- **ChromaDB:** Semantic retrieval of restaurant reviews.
+- **Python asyncio:** Asynchronous MCP client-server communication.
+
+### Architecture
+
+The Ollama-powered MCP agent follows this workflow:
+
+```text
+User Question
+     |
+     v
+Ollama LLM (qwen2.5:1.5b)
+     |
+     v
+Dynamic Tool Selection
+     |
+     +---- If no tool is selected
+     |          |
+     |          v
+     |    Fallback Tool Selection
+     |          |
+     +----------+
+     |
+     v
+Python MCP Client
+     |
+     v
+MCP Server
+     |
+     +-----------------------------+
+     |                             |
+     v                             v
+search_restaurant_reviews    get_review_statistics
+     |                             |
+     v                             v
+ChromaDB Review Search        Review Statistics
+     |                             |
+     +--------------+--------------+
+                    |
+                    v
+                Tool Results
+                    |
+                    v
+             Evidence Validation
+                    |
+                    v
+               Ollama LLM
+                    |
+                    v
+          Natural-Language Answer
+```
+
+For recognized menu-item questions where the retrieved reviews do not
+explicitly mention the requested item, the evidence validator returns
+an insufficient-evidence response without requesting further generation
+from the LLM.
+
+### Key Capabilities
+
+#### 1. LLM-Driven Tool Selection
+
+The agent uses Ollama to interpret user questions and dynamically select
+an appropriate MCP tool.
+
+Examples:
+
+| User Question | MCP Tool |
+|---------------|----------|
+| What is the average restaurant rating? | `get_review_statistics` |
+| How many reviews are available? | `get_review_statistics` |
+| What do customers say about pizza quality? | `search_restaurant_reviews` |
+
+The model generates structured tool calls containing the selected tool
+name and input arguments.
+
+#### 2. MCP Tool Execution
+
+The agent connects to the existing MCP server using STDIO transport.
+
+It discovers available tools, executes the selected operation, and
+returns the results to the LLM for response generation.
+
+The implementation currently supports:
+
+- `search_restaurant_reviews`
+- `get_review_statistics`
+
+#### 3. Deterministic Fallback Tool Selection
+
+Testing identified situations where the LLM generated a conversational
+response instead of invoking an available MCP tool.
+
+A Python-based fallback mechanism was introduced to handle recognized
+restaurant-related questions.
+
+For example:
+
+```text
+User: Do they sell biryani?
+
+Ollama: No tool selected
+
+Fallback:
+    search_restaurant_reviews
+
+Arguments:
+    query = "Do they sell biryani?"
+    limit = 5
+```
+
+This provides a safeguard when the model does not select a tool.
+
+The fallback currently uses keyword-based routing and does not cover
+all possible user questions.
+
+#### 4. Evidence Validation and Hallucination Prevention
+
+During testing, the agent initially generated an unsupported claim
+that biryani was available, even though the retrieved reviews did not
+explicitly mention it.
+
+A basic evidence-validation mechanism was introduced to check whether
+retrieved review text explicitly mentions a recognized menu item.
+
+If no explicit mention is found, the agent returns an
+insufficient-evidence response.
+
+Example:
+
+```text
+User:
+Do they sell biryani?
+
+Agent:
+I couldn't find evidence in the retrieved customer reviews
+confirming whether this menu item is available.
+```
+
+This reduces unsupported claims for the currently recognized menu items.
+
+The validator does not yet perform comprehensive semantic verification,
+negation detection, or menu availability confirmation.
+
+### Running the MCP Agent
+
+#### Prerequisites
+
+Ensure that:
+
+1. The Python virtual environment is activated.
+2. Project dependencies are installed.
+3. Ollama is running locally.
+4. The `qwen2.5:1.5b` model is available.
+5. The existing ChromaDB knowledge base is initialized.
+
+To verify installed Ollama models:
+
+```powershell
+ollama list
+```
+
+To download the model if required:
+
+```powershell
+ollama pull qwen2.5:1.5b
+```
+
+#### Execute the Agent
+
+From the project root:
+
+**Retrieve restaurant statistics:**
+
+```powershell
+python mcp/mcp_agent.py --query "What is the average restaurant rating?"
+```
+
+**Search customer reviews:**
+
+```powershell
+python mcp/mcp_agent.py --query "What do customers say about pizza quality?"
+```
+
+**Test insufficient evidence:**
+
+```powershell
+python mcp/mcp_agent.py --query "Do they sell biryani?"
+```
+
+**Test general conversation:**
+
+```powershell
+python mcp/mcp_agent.py --query "Hello!"
+```
+
+The agent automatically launches and connects to the MCP server.
+
+There is no need to start the MCP server separately.
+
+### Validation Results
+
+The following scenarios were tested using the local Ollama model
+`qwen2.5:1.5b`.
+
+| Test Scenario | Observed Result | Status |
+|---------------|-----------------|--------|
+| Average restaurant rating | Statistics tool selected and returned 3.59/5 | Passed |
+| Pizza quality | Semantic search executed and generated a review summary | Passed |
+| Biryani availability, initial test | Model answered without invoking a tool | Issue identified |
+| Biryani availability, fallback test | Search tool executed, but the model made an unsupported claim | Issue identified |
+| Biryani availability, evidence-validation test | Returned an insufficient-evidence response | Passed |
+| General greeting | Responded without invoking an MCP tool | Passed |
+
+Both `qwen2.5:1.5b` and `llama3.2:1b` were also tested independently
+through the Ollama REST API.
+
+Both models successfully generated structured tool calls for
+`get_review_statistics`.
+
+These tests demonstrate basic tool-calling functionality but do not
+establish comparative model reliability.
+
+### Current Limitations
+
+- Tool selection is not consistently reliable when relying on the LLM alone.
+- Fallback tool routing is based on predefined keywords.
+- Evidence validation supports a limited set of menu items.
+- Explicit menu-item mentions do not necessarily confirm availability.
+- Semantic retrieval may return related reviews that do not directly
+  answer the user's question.
+- Source attribution in generated agent responses requires improvement.
+- The agent does not maintain persistent conversation history.
+- Automated regression testing and agent evaluation are not yet implemented.
+- The MCP agent is currently operated through the command-line interface.
+- LangGraph orchestration and human-in-the-loop workflows are not implemented.
+
+### Next Development Priorities
+
+1. Complete regression testing across statistics, semantic search,
+   insufficient-evidence handling, and general conversation.
+2. Improve source attribution in generated responses.
+3. Strengthen evidence validation and grounding.
+4. Introduce automated agent evaluation and regression tests.
+5. Compare tool-selection reliability between Qwen and Llama models.
+6. Integrate the MCP agent with the existing Streamlit interface.
+7. Explore LangGraph for stateful agent orchestration.
+
+### Development Notes
+
+This implementation extends the existing local RAG application into
+a tool-enabled AI agent.
+
+The project now demonstrates:
+
+- Local LLM inference.
+- Structured tool calling.
+- MCP client-server integration.
+- Dynamic and fallback tool selection.
+- Semantic retrieval.
+- Deterministic review statistics.
+- Basic evidence validation.
+- Natural-language response generation.
+
+The implementation remains a learning proof of concept and is not
+intended to represent a production-ready autonomous AI agent.
+
